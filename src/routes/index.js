@@ -26,7 +26,6 @@ const screenTimeRoutes = require('./screenTimeRoutes');
 const systemAdminRoutes = require('./systemAdminRoutes');
 const platformLinksRoutes = require('./platformLinksRoutes');
 const permissionRoutes = require('./permissionRoutes');
-const homepageRoutes = require('./homepageRoutes');
 
 // --- Health Check ---
 router.get('/health', (req, res) => {
@@ -62,6 +61,5 @@ router.use('/screentime', screenTimeRoutes);
 router.use('/system-admin', systemAdminRoutes);
 router.use('/platform-links', platformLinksRoutes);
 router.use('/admin/permissions', permissionRoutes);
-router.use('/homepage', homepageRoutes);
 
 module.exports = router;
