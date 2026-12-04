@@ -10,7 +10,8 @@ const {
     setPassword,
     forgotPassword,
     resetPassword,
-    resendOTP
+    resendOTP,
+    changePassword
 } = require('../controllers/authController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -25,5 +26,6 @@ router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);
 router.post('/resend-otp', resendOTP);
 router.get('/me', protect, getMe);
+router.put('/change-password', protect, changePassword);
 
 module.exports = router;

@@ -582,6 +582,60 @@ const getMe = async (req, res) => {
     }
 };
 
+// @desc    Change own password (Authenticated Member)
+// @route   PUT /api/auth/change-password
+// @access  Private
+const changePassword = async (req, res) => {
+    const { currentPassword, newPassword } = req.body || {};
+
+    if (!currentPassword || !newPassword) {
+        return res.status(400).json({
+            success: false,
+            message: 'Please provide both your current password and new password.',
+        });
+    }
+
+    if (newPassword.length < 6) {
+        return res.status(400).json({
+            success: false,
+            message: 'New password must be at least 6 characters long.',
+        });
+    }
+
+    try {
+        const [rows] = await pool.query(
+            'SELECT id, password_hash FROM users WHERE id = ? LIMIT 1',
+            [req.user.id]
+        );
+        if (rows.length === 0) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+
+        const isMatch = await bcrypt.compare(currentPassword, rows[0].password_hash || '');
+        if (!isMatch) {
+            return res.status(401).json({
+                success: false,
+                message: 'Current password is incorrect.',
+            });
+        }
+
+        const salt = await bcrypt.genSalt(10);
+        const hashed = await bcrypt.hash(newPassword, salt);
+        await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [hashed, req.user.id]);
+
+        return res.status(200).json({
+            success: true,
+            message: 'Password updated successfully.',
+        });
+    } catch (error) {
+        console.error('Change Password error:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'Server error while changing password.',
+        });
+    }
+};
+
 module.exports = {
     registerUser,
     loginUser,
@@ -591,4 +645,5 @@ module.exports = {
     resetPassword,
     resendOTP,
     getMe,
+    changePassword,
 };
