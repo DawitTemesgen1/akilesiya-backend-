@@ -1,4 +1,4 @@
-const pool = require('../../config/db');
+const pool = require('../config/db');
 
 const runMigration = async () => {
     console.log('🔄 Starting Database Migration for Phone Authentication...');

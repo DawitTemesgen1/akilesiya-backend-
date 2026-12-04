@@ -1,14 +1,25 @@
 {
-  "name": "my_app_backend",
+  "name": "akilesiya-backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "Akilesiya Platform - Multi-Tenant Express REST API Backend",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "lint": "node --check server.js && find controllers middleware routes services config utils scripts -name '*.js' -exec node --check {} +",
+    "db:migrate": "node scripts/apply_migrations.js",
+    "db:check": "node scripts/check_db.js",
+    "db:diagnose": "node scripts/diagnose_db.js",
+    "test:email": "node scripts/test_email.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "express",
+    "mysql",
+    "multi-tenant",
+    "rest-api"
+  ],
+  "author": "Akilesiya Core Engineering",
+  "license": "UNLICENSED",
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.1",

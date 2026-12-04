@@ -5,7 +5,9 @@ const router = express.Router();
 const { protect } = require('../middleware/authMiddleware'); 
 const { isAdmin } = require('../middleware/adminMiddleware'); // Correct import
 const {
-    getAllUsers, 
+    getAllUsers,
+    createUserByAdmin,
+    resetUserPasswordByAdmin,
     getUserDetailsForAdmin, 
     verifyUser, 
     updateUserByAdmin,
@@ -30,8 +32,10 @@ router.use(protect, isAdmin()); // No arguments means only superior_admin is all
 
 // (All routes below are now correctly protected)
 router.get('/users', getAllUsers);
+router.post('/users', createUserByAdmin);
 router.get('/users/:userId', getUserDetailsForAdmin);
 router.put('/users/:userId/verify', verifyUser);
+router.put('/users/:userId/reset-password', resetUserPasswordByAdmin);
 router.put('/users/:userId', updateUserByAdmin);
 router.put('/users/:userId/roles', updateUserRoles); 
 router.get('/change-logs/summary', getUsersWithUnreviewedChanges);
@@ -43,6 +47,5 @@ router.delete('/sectors/:sectorId', deleteServiceSector);
 router.post('/units', createServiceUnit);
 router.get('/units/:sectorId', getServiceUnitsForSector);
 router.delete('/units/:unitId', deleteServiceUnit);
-router.use(protect, isAdmin());
 
 module.exports = router;

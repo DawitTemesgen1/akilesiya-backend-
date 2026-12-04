@@ -18,151 +18,51 @@ const generateToken = (id, role, tenant_id) => {
     });
 };
 
-// @desc    Register a new user via Email + OTP (OTP-First Flow)
+// @desc    Public Self-Registration (Disabled — Admin-Provisioned University-Style Portal)
 // @route   POST /api/auth/register
-// @access  Public
+// @access  Disabled
 const registerUser = async (req, res) => {
-    const {
-        tenantName,
-        fullName,
-        email,
-        phone,
-        christianName,
-        confessionFatherName,
-        motherName,
-        gender,
-        dob,
-        academicLevel,
-        parentName,
-        parentPhone,
-        spiritualClass,
-        customFields
-    } = req.body;
-
-    if (!tenantName || !fullName || !email) {
-        return res.status(400).json({ success: false, message: 'Please provide school, name, and email address.' });
-    }
-
-    const connection = await pool.getConnection();
-    try {
-        await connection.beginTransaction();
-
-        // 1. Check Tenant
-        let [tenants] = await connection.query('SELECT id, name FROM tenants WHERE name = ?', [tenantName]);
-        if (tenants.length === 0) {
-            await connection.rollback();
-            return res.status(404).json({ success: false, message: 'School not found.' });
-        }
-        const tenantId = tenants[0].id;
-        const tenantDisplayName = tenants[0].name;
-
-        // 2. Check if user already exists
-        const [existingUsers] = await connection.query('SELECT id FROM users WHERE email = ?', [email]);
-        if (existingUsers.length > 0) {
-            await connection.rollback();
-            return res.status(409).json({ success: false, message: 'A user with this email already exists. Please login or use forgot password.' });
-        }
-
-        // 3. Check if there's a pending registration
-        const [pendingRegs] = await connection.query(
-            'SELECT id FROM pending_registrations WHERE email = ? AND otp_expires_at > NOW()',
-            [email]
-        );
-
-        const otp = generateOTP();
-        const otpExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 mins
-        const registrationData = JSON.stringify({
-            tenantId,
-            tenantName,
-            fullName,
-            email,
-            phone: phone || null,
-            christianName: christianName || null,
-            confessionFatherName: confessionFatherName || null,
-            motherName: motherName || null,
-            gender: gender || null,
-            dob: dob || null,
-            academicLevel: academicLevel || null,
-            parentName: parentName || null,
-            parentPhone: parentPhone || null,
-            spiritualClass: spiritualClass || null,
-            customFields: customFields || null
-        });
-
-        if (pendingRegs.length > 0) {
-            // Update existing pending registration
-            await connection.query(
-                'UPDATE pending_registrations SET otp_code = ?, otp_expires_at = ?, registration_data = ? WHERE email = ?',
-                [otp, otpExpires, registrationData, email]
-            );
-        } else {
-            // Create new pending registration
-            await connection.query(
-                'INSERT INTO pending_registrations (email, otp_code, otp_expires_at, registration_data) VALUES (?, ?, ?, ?)',
-                [email, otp, otpExpires, registrationData]
-            );
-        }
-
-        await connection.commit();
-
-        // 4. Send OTP via Email
-        const emailSent = await sendEmailOTP(email, otp, fullName, tenantDisplayName);
-
-        if (!emailSent) {
-            return res.status(500).json({
-                success: false,
-                message: 'Registration initiated, but failed to send verification email. Please try again or contact support.',
-                data: { email }
-            });
-        }
-
-        res.status(200).json({
-            success: true,
-            message: 'Verification code sent to your email. Please verify to complete registration.',
-            data: { email }
-        });
-
-    } catch (error) {
-        await connection.rollback();
-        console.error("Register Error:", error);
-        res.status(500).json({ success: false, message: "Server error during registration." });
-    } finally {
-        connection.release();
-    }
+    return res.status(403).json({
+        success: false,
+        message: 'Self-registration is disabled. Please contact your Sunday School administrator to receive your Member ID and password.',
+    });
 };
 
-// @desc    Login via Email + Password
+// @desc    Login via Member ID (or legacy Email) + Password
 // @route   POST /api/auth/login
 // @access  Public
 const loginUser = async (req, res) => {
-    const { email, password, tenantName } = req.body;
+    const { memberId, identifier, email, password, tenantName } = req.body;
+    const loginId = (memberId || identifier || email || '').trim();
 
-    if (!email || !password) {
-        return res.status(400).json({ success: false, message: 'Please provide email and password.' });
+    if (!loginId || !password) {
+        return res.status(400).json({ success: false, message: 'Please provide your Member ID and password.' });
     }
 
     try {
-        // Find user by email
-        const [userRows] = await pool.query('SELECT * FROM users WHERE email = ?', [email]);
+        // Find user by Member ID (primary) or legacy email (backward compatibility)
+        const [userRows] = await pool.query(
+            'SELECT * FROM users WHERE LOWER(member_id) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1',
+            [loginId, loginId]
+        );
 
         if (userRows.length === 0) {
-            return res.status(404).json({ success: false, message: 'User not found. Please register.' });
+            return res.status(401).json({ success: false, message: 'Invalid Member ID or password.' });
         }
 
         const user = userRows[0];
 
         if (!user.is_active) {
-            return res.status(403).json({ success: false, message: 'Your account has been suspended.' });
+            return res.status(403).json({ success: false, message: 'Your account has been suspended. Please contact your administrator.' });
         }
 
-        // Check password
         if (!user.password_hash) {
-            return res.status(400).json({ success: false, message: 'Please complete registration by verifying OTP first.' });
+            return res.status(400).json({ success: false, message: 'Account password is not set. Please contact your administrator.' });
         }
 
         const isPasswordValid = await bcrypt.compare(password, user.password_hash);
         if (!isPasswordValid) {
-            return res.status(401).json({ success: false, message: 'Invalid password.' });
+            return res.status(401).json({ success: false, message: 'Invalid Member ID or password.' });
         }
 
         // Fetch Tenant info
@@ -171,6 +71,9 @@ const loginUser = async (req, res) => {
         if (!tenant || tenant.length === 0) {
             return res.status(500).json({ success: false, message: 'Tenant not found for this user.' });
         }
+
+        // Update last_login timestamp
+        await pool.query('UPDATE users SET last_login = NOW() WHERE id = ?', [user.id]).catch(() => {});
 
         // Generate Token
         const token = generateToken(user.id, user.role, user.tenant_id);
@@ -183,6 +86,7 @@ const loginUser = async (req, res) => {
                 tenant: tenant[0],
                 user: {
                     id: user.id,
+                    member_id: user.member_id,
                     email: user.email,
                     role: user.role
                 }
@@ -551,21 +455,46 @@ const getMe = async (req, res) => {
         const [rows] = await pool.query(`
             SELECT 
                 u.id,
+                u.member_id,
                 u.email,
-                u.phone_number, -- Keep fetching phone if needed
+                u.phone_number,
                 u.role,
                 u.tenant_id,
+                p.title_maereg,
                 p.full_name,
                 p.profile_image_url,
                 p.christian_name,
                 p.confession_father_name,
+                p.confession_father_phone,
+                p.confession_father_debir,
                 p.mother_name,
                 p.gender,
+                p.nationality,
+                p.membership_type,
                 p.dob,
                 p.academic_level,
-                p.phone_number as profile_phone, -- distinguish from auth phone
+                p.spiritual_education_level,
+                p.abinet_education,
+                p.sunday_school_start_year,
+                p.tiwlid,
+                p.residential_address,
+                p.address_ketema,
+                p.address_sefer,
+                p.address_yebet_kutir,
+                p.telegram_username,
+                p.phone_number as profile_phone,
+                p.phone_number_2,
+                p.kifil,
+                p.sub_department,
+                p.service_assignment,
+                p.desired_service_department,
+                p.future_goal,
+                p.talent,
                 p.parent_name,
                 p.parent_phone_number,
+                p.emergency_contact_name,
+                p.emergency_contact_phone,
+                p.emergency_contact_relation,
                 p.spiritual_class,
                 (
                     SELECT CONCAT('{', GROUP_CONCAT(CONCAT('"', field_id, '":"', option_id, '"')), '}')

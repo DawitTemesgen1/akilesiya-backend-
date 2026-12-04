@@ -18,22 +18,27 @@ const getTenants = async (req, res) => {
 // @route   POST /api/tenants
 // @access  Private (should be protected by an admin middleware in a real app)
 const createTenant = async (req, res) => {
-    const { name, logoUrl, primaryColor, accentColor } = req.body;
+    const { name, idPrefix, logoUrl, primaryColor, accentColor } = req.body;
 
     if (!name) {
         return res.status(400).json({ message: 'Tenant name is required.' });
     }
 
+    const sanitizedPrefix = idPrefix
+        ? idPrefix.toString().trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+        : null;
+
     try {
         const tenantId = uuidv4();
         const [result] = await pool.query(
-            'INSERT INTO tenants (id, name, logo_url, primary_color, accent_color) VALUES (?, ?, ?, ?, ?)',
-            [tenantId, name, logoUrl, primaryColor, accentColor]
+            'INSERT INTO tenants (id, name, id_prefix, logo_url, primary_color, accent_color) VALUES (?, ?, ?, ?, ?, ?)',
+            [tenantId, name, sanitizedPrefix, logoUrl, primaryColor, accentColor]
         );
 
         res.status(201).json({
             id: tenantId,
             name,
+            idPrefix: sanitizedPrefix,
             logoUrl,
             primaryColor,
             accentColor

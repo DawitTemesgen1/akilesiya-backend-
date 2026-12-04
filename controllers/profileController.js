@@ -8,7 +8,17 @@ const path = require('path');
  * This version is corrected to match the final database schema.
  */
 const logChanges = async (connection, userId, oldProfile, newProfileData) => {
-    const fieldsToLog = ['full_name', 'christian_name', 'confession_father_name', 'mother_name', 'gender', 'age', 'academic_level', 'phone_number', 'dob', 'parent_name', 'parent_phone_number', 'kifil'];
+    const fieldsToLog = [
+        'title_maereg', 'full_name', 'christian_name', 'confession_father_name',
+        'confession_father_phone', 'confession_father_debir', 'mother_name',
+        'gender', 'nationality', 'membership_type', 'age', 'academic_level',
+        'spiritual_education_level', 'abinet_education', 'sunday_school_start_year',
+        'tiwlid', 'phone_number', 'phone_number_2', 'residential_address',
+        'address_ketema', 'address_sefer', 'address_yebet_kutir',
+        'telegram_username', 'dob', 'parent_name', 'parent_phone_number',
+        'emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relation',
+        'kifil', 'sub_department', 'desired_service_department', 'future_goal', 'talent'
+    ];
     for (const field of fieldsToLog) {
         const oldValue = oldProfile[field] ? oldProfile[field].toString() : '';
         const newValue = newProfileData[field] ? newProfileData[field].toString() : '';
@@ -43,7 +53,7 @@ const getMyProfile = async (req, res) => {
         const userId = req.user.id;
         console.log(`[getMyProfile] Fetching profile for user ID: ${userId}`);
 
-        const [[profile]] = await pool.query(`SELECT p.*, u.email, u.role, u.tenant_id FROM profiles p JOIN users u ON p.user_id = u.id WHERE p.user_id = ?`, [userId]);
+        const [[profile]] = await pool.query(`SELECT p.*, u.member_id, u.email, u.role, u.tenant_id FROM profiles p JOIN users u ON p.user_id = u.id WHERE p.user_id = ?`, [userId]);
         if (!profile) return res.status(404).json({ success: false, message: 'Profile not found.' });
 
         const [[enrollment]] = await pool.query(`SELECT spiritual_class FROM batch_enrollments WHERE user_id = ? AND is_active = 1 LIMIT 1`, [userId]);
@@ -105,7 +115,62 @@ const updateMyProfile = async (req, res) => {
 
         const safeAge = (newProfileData.age != null && newProfileData.age !== '' && !isNaN(newProfileData.age)) ? parseInt(newProfileData.age) : null;
         const safeDob = (newProfileData.dob && newProfileData.dob.length > 0) ? newProfileData.dob : null;
-        await connection.query(`UPDATE profiles SET full_name=?, christian_name=?, confession_father_name=?, mother_name=?, gender=?, age=?, academic_level=?, phone_number=?, dob=?, parent_name=?, parent_phone_number=?, kifil=? WHERE user_id=?`, [newProfileData.full_name, newProfileData.christian_name, newProfileData.confession_father_name, newProfileData.mother_name, newProfileData.gender, safeAge, newProfileData.academic_level, newProfileData.phone_number, safeDob, newProfileData.parent_name, newProfileData.parent_phone_number, newProfileData.kifil, userId]);
+        const nextKetema = newProfileData.address_ketema ?? oldProfile.address_ketema;
+        const nextSefer = newProfileData.address_sefer ?? oldProfile.address_sefer;
+        const nextHouseNo = newProfileData.address_yebet_kutir ?? oldProfile.address_yebet_kutir;
+        const composedAddress = newProfileData.residential_address ??
+            ([nextKetema, nextSefer, nextHouseNo].filter(Boolean).join(' / ') || oldProfile.residential_address);
+
+        await connection.query(
+            `UPDATE profiles SET
+                title_maereg=?, full_name=?, christian_name=?, confession_father_name=?,
+                confession_father_phone=?, confession_father_debir=?, mother_name=?,
+                gender=?, nationality=?, membership_type=?, age=?, academic_level=?,
+                spiritual_education_level=?, abinet_education=?, sunday_school_start_year=?,
+                tiwlid=?, phone_number=?, phone_number_2=?,
+                residential_address=?, address_ketema=?, address_sefer=?, address_yebet_kutir=?,
+                telegram_username=?, dob=?, parent_name=?, parent_phone_number=?,
+                emergency_contact_name=?, emergency_contact_phone=?, emergency_contact_relation=?,
+                kifil=?, sub_department=?, desired_service_department=?, future_goal=?, talent=?
+            WHERE user_id=?`,
+            [
+                newProfileData.title_maereg ?? oldProfile.title_maereg,
+                newProfileData.full_name ?? oldProfile.full_name,
+                newProfileData.christian_name ?? oldProfile.christian_name,
+                newProfileData.confession_father_name ?? oldProfile.confession_father_name,
+                newProfileData.confession_father_phone ?? oldProfile.confession_father_phone,
+                newProfileData.confession_father_debir ?? oldProfile.confession_father_debir,
+                newProfileData.mother_name ?? oldProfile.mother_name,
+                newProfileData.gender ?? oldProfile.gender,
+                newProfileData.nationality ?? oldProfile.nationality,
+                newProfileData.membership_type ?? oldProfile.membership_type,
+                safeAge,
+                newProfileData.academic_level ?? oldProfile.academic_level,
+                newProfileData.spiritual_education_level ?? oldProfile.spiritual_education_level,
+                newProfileData.abinet_education ?? oldProfile.abinet_education,
+                newProfileData.sunday_school_start_year ?? oldProfile.sunday_school_start_year,
+                newProfileData.tiwlid ?? oldProfile.tiwlid,
+                newProfileData.phone_number ?? oldProfile.phone_number,
+                newProfileData.phone_number_2 ?? oldProfile.phone_number_2,
+                composedAddress,
+                nextKetema,
+                nextSefer,
+                nextHouseNo,
+                newProfileData.telegram_username ?? oldProfile.telegram_username,
+                safeDob ?? oldProfile.dob,
+                newProfileData.parent_name ?? oldProfile.parent_name,
+                newProfileData.parent_phone_number ?? oldProfile.parent_phone_number,
+                newProfileData.emergency_contact_name ?? oldProfile.emergency_contact_name,
+                newProfileData.emergency_contact_phone ?? oldProfile.emergency_contact_phone,
+                newProfileData.emergency_contact_relation ?? oldProfile.emergency_contact_relation,
+                newProfileData.kifil ?? oldProfile.kifil,
+                newProfileData.sub_department ?? oldProfile.sub_department,
+                newProfileData.desired_service_department ?? oldProfile.desired_service_department,
+                newProfileData.future_goal ?? oldProfile.future_goal,
+                newProfileData.talent ?? oldProfile.talent,
+                userId,
+            ]
+        );
 
         if (newProfileData.custom_field_values && typeof newProfileData.custom_field_values === 'object') {
             await connection.query('DELETE FROM custom_field_values WHERE user_id = ?', [userId]);

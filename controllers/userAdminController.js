@@ -1,4 +1,88 @@
 const pool = require('../config/db');
+const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const { v4: uuidv4 } = require('uuid');
+
+/**
+ * Computes approximate Ethiopian Calendar year for Member ID generation.
+ */
+const getCurrentEthiopianYear = () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+    // Ethiopian New Year starts Sept 11 (or 12 in leap years)
+    return (month > 9 || (month === 9 && day >= 11)) ? year - 7 : year - 8;
+};
+
+/**
+ * Resolves the Member ID prefix for a specific Sunday School (tenant).
+ * - Amde Haymanot uses 'AMDE'
+ * - Other schools use their configured tenants.id_prefix (or auto-derived initials)
+ */
+const resolveTenantPrefix = async (connection, tenantId) => {
+    const [tenantRows] = await connection.query(
+        'SELECT name, id_prefix FROM tenants WHERE id = ? LIMIT 1',
+        [tenantId]
+    );
+    if (tenantRows.length === 0) return 'MBR';
+
+    const { name, id_prefix } = tenantRows[0];
+    if (id_prefix && id_prefix.trim()) {
+        return id_prefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'MBR';
+    }
+
+    const lowerName = (name || '').toLowerCase();
+    if (lowerName.includes('amde') || (name || '').includes('ዓምደ')) {
+        return 'AMDE';
+    }
+
+    const latinLetters = (name || '').replace(/[^a-zA-Z]/g, '').toUpperCase();
+    if (latinLetters.length >= 3) {
+        return latinLetters.slice(0, 4);
+    }
+    return 'MBR';
+};
+
+/**
+ * Strictly auto-generates a unique university-style Member ID per tenant:
+ * <TENANT_PREFIX>/<4-DIGIT-SEQ>/<2-DIGIT-ETH-YEAR> (e.g. AMDE/0001/19)
+ */
+const generateMemberId = async (connection, tenantId) => {
+    const prefix = await resolveTenantPrefix(connection, tenantId);
+    const ethYearFull = getCurrentEthiopianYear();
+    const ethYearShort = String(ethYearFull).slice(-2);
+    const pattern = `${prefix}/%/${ethYearShort}`;
+
+    const [rows] = await connection.query(
+        'SELECT member_id FROM users WHERE tenant_id = ? AND member_id LIKE ? ORDER BY member_id DESC LIMIT 1',
+        [tenantId, pattern]
+    );
+
+    let nextSeq = 1;
+    if (rows.length > 0 && rows[0].member_id) {
+        const parts = rows[0].member_id.split('/');
+        if (parts.length === 3) {
+            const lastNum = parseInt(parts[1], 10);
+            if (!isNaN(lastNum)) {
+                nextSeq = lastNum + 1;
+            }
+        }
+    }
+
+    return `${prefix}/${String(nextSeq).padStart(4, '0')}/${ethYearShort}`;
+};
+
+/**
+ * Generates a readable 8-character temporary password (e.g. Akl#4829)
+ */
+const generateInitialPassword = () => {
+    const digits = crypto.randomInt(1000, 9999);
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const c1 = chars[crypto.randomInt(0, chars.length)];
+    const c2 = chars[crypto.randomInt(0, chars.length)].toLowerCase();
+    return `Akl${c1}${c2}${digits}`;
+};
 const logAudit = async (connection, { tenant_id, admin_user_id, affected_user_id, action_type, action_description, previous_value, new_value }) => {
     const sql = `
         INSERT INTO audit_logs 
@@ -78,7 +162,7 @@ const getUserDetailsForAdmin = async (req, res) => {
     try {
         const { userId } = req.params;
         const [[details]] = await pool.query(`
-            SELECT u.id, u.email, u.role, u.is_active, p.* 
+            SELECT u.id, u.member_id, u.email, u.role, u.is_active, p.* 
             FROM users u 
             JOIN profiles p ON u.id = p.user_id 
             WHERE u.id = ?`, [userId]);
@@ -339,7 +423,7 @@ const getAllUsers = async (req, res) => {
     const tenantId = req.user.tenant_id;
     try {
         const [users] = await pool.query(`
-            SELECT u.id, p.full_name, u.email, u.role, u.is_verified
+            SELECT u.id, u.member_id, p.full_name, u.email, u.role, u.is_verified, p.phone_number, p.kifil
             FROM users u
             JOIN profiles p ON u.id = p.user_id
             WHERE u.tenant_id = ?
@@ -352,6 +436,226 @@ const getAllUsers = async (req, res) => {
     }
 };
 
+/**
+ * @desc    Admin-provisioned Member Account Creation (University-Style)
+ * @route   POST /api/user-admin/users
+ * @access  Private (superior_admin)
+ */
+const createUserByAdmin = async (req, res) => {
+    const tenantId = req.user.tenant_id;
+    const {
+        title_maereg,
+        full_name,
+        gender,
+        nationality,
+        membership_type,
+        dob,
+        christian_name,
+        phone_number,
+        phone_number_2,
+        residential_address,
+        address_ketema,
+        address_sefer,
+        address_yebet_kutir,
+        telegram_username,
+        tiwlid,
+        confession_father_name,
+        confession_father_phone,
+        confession_father_debir,
+        academic_level,
+        spiritual_education_level,
+        abinet_education,
+        sunday_school_start_year,
+        kifil,
+        sub_department,
+        service_assignment,
+        desired_service_department,
+        future_goal,
+        talent,
+        emergency_contact_name,
+        emergency_contact_phone,
+        emergency_contact_relation,
+        email,
+        role,
+        password,
+    } = req.body;
+
+    if (!full_name || !full_name.trim()) {
+        return res.status(400).json({
+            success: false,
+            message: 'Full name (ስም እስከ አያት) is required.',
+        });
+    }
+
+    const connection = await pool.getConnection();
+    try {
+        await connection.beginTransaction();
+
+        const userId = uuidv4();
+        const memberId = await generateMemberId(connection, tenantId);
+        const initialPassword = (password && password.trim().length >= 6)
+            ? password.trim()
+            : generateInitialPassword();
+
+        const salt = await bcrypt.genSalt(10);
+        const passwordHash = await bcrypt.hash(initialPassword, salt);
+        const assignedRole = role || 'user';
+        const safeDob = (dob && dob.toString().trim().length > 0) ? dob : null;
+
+        await connection.query(
+            `INSERT INTO users (id, member_id, tenant_id, email, phone_number, password_hash, role, is_verified, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1)`,
+            [
+                userId,
+                memberId,
+                tenantId,
+                email && email.trim() ? email.trim() : null,
+                phone_number && phone_number.trim() ? phone_number.trim() : null,
+                passwordHash,
+                assignedRole,
+            ]
+        );
+
+        const composedAddress = residential_address && residential_address.trim()
+            ? residential_address.trim()
+            : [address_ketema, address_sefer, address_yebet_kutir]
+                .map(v => (v || '').toString().trim())
+                .filter(Boolean)
+                .join(' / ') || null;
+
+        await connection.query(
+            `INSERT INTO profiles (
+                user_id, title_maereg, full_name, gender, nationality, membership_type,
+                dob, christian_name, phone_number, phone_number_2,
+                residential_address, address_ketema, address_sefer, address_yebet_kutir,
+                telegram_username, tiwlid,
+                confession_father_name, confession_father_phone, confession_father_debir,
+                academic_level, spiritual_education_level, abinet_education, sunday_school_start_year,
+                kifil, sub_department, service_assignment, desired_service_department,
+                future_goal, talent,
+                parent_name, parent_phone_number,
+                emergency_contact_name, emergency_contact_phone, emergency_contact_relation
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                userId,
+                title_maereg || null,
+                full_name.trim(),
+                gender || null,
+                nationality || null,
+                membership_type || null,
+                safeDob,
+                christian_name || null,
+                phone_number || null,
+                phone_number_2 || null,
+                composedAddress,
+                address_ketema || null,
+                address_sefer || null,
+                address_yebet_kutir || null,
+                telegram_username || null,
+                tiwlid || null,
+                confession_father_name || null,
+                confession_father_phone || null,
+                confession_father_debir || null,
+                academic_level || null,
+                spiritual_education_level || null,
+                abinet_education || null,
+                sunday_school_start_year || null,
+                kifil || service_assignment || null,
+                sub_department || null,
+                service_assignment || kifil || null,
+                desired_service_department || null,
+                future_goal || null,
+                talent || null,
+                emergency_contact_name || null,
+                emergency_contact_phone || null,
+                emergency_contact_name || null,
+                emergency_contact_phone || null,
+                emergency_contact_relation || null,
+            ]
+        );
+
+        await logAudit(connection, {
+            tenant_id: tenantId,
+            admin_user_id: req.user.id,
+            affected_user_id: userId,
+            action_type: 'MEMBER_CREATED',
+            action_description: `Created member account ${memberId} (${full_name.trim()})`,
+            previous_value: null,
+            new_value: memberId,
+        });
+
+        await connection.commit();
+
+        res.status(201).json({
+            success: true,
+            message: 'Member account created successfully.',
+            data: {
+                id: userId,
+                member_id: memberId,
+                initial_password: initialPassword,
+                full_name: full_name.trim(),
+                role: assignedRole,
+            },
+        });
+    } catch (error) {
+        await connection.rollback();
+        console.error('Error in createUserByAdmin:', error);
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                success: false,
+                message: 'A user with this email or phone number already exists.',
+            });
+        }
+        res.status(500).json({
+            success: false,
+            message: 'Server error while creating member account.',
+        });
+    } finally {
+        connection.release();
+    }
+};
+
+/**
+ * @desc    Admin resets a member's password and returns the new temporary password
+ * @route   PUT /api/user-admin/users/:userId/reset-password
+ * @access  Private (superior_admin)
+ */
+const resetUserPasswordByAdmin = async (req, res) => {
+    const { userId } = req.params;
+    const { password } = req.body || {};
+
+    try {
+        const [users] = await pool.query(
+            'SELECT id, member_id FROM users WHERE id = ? AND tenant_id = ?',
+            [userId, req.user.tenant_id]
+        );
+
+        if (users.length === 0) {
+            return res.status(404).json({ success: false, message: 'User not found.' });
+        }
+
+        const newPassword = (password && password.trim().length >= 6)
+            ? password.trim()
+            : generateInitialPassword();
+        const salt = await bcrypt.genSalt(10);
+        const passwordHash = await bcrypt.hash(newPassword, salt);
+
+        await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, userId]);
+
+        res.status(200).json({
+            success: true,
+            message: 'Password reset successfully.',
+            data: {
+                member_id: users[0].member_id,
+                temporary_password: newPassword,
+            },
+        });
+    } catch (error) {
+        console.error('Error in resetUserPasswordByAdmin:', error);
+        res.status(500).json({ success: false, message: 'Server error resetting password.' });
+    }
+};
+
 
 
 // ===================================
@@ -360,6 +664,8 @@ const getAllUsers = async (req, res) => {
 module.exports = {
     // User Management
     getAllUsers,
+    createUserByAdmin,
+    resetUserPasswordByAdmin,
     getUserDetailsForAdmin,
     verifyUser,
     updateUserByAdmin,

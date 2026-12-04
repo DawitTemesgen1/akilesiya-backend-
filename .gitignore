@@ -1,5 +1,30 @@
-node_modules
-# Keep environment variables out of version control
-.env
+# Dependencies
+node_modules/
 
-/generated/prisma
+# Environment Variables & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Runtime & Logs
+logs/
+*.log
+npm-debug.log*
+
+# Public Uploads (User generated media)
+public/uploads/*
+!public/uploads/.gitkeep
+
+# Archives & Temp Files
+*.rar
+*.zip
+*.tar.gz
+*.7z
+.DS_Store
+
+# Prisma / Build Artifacts
+/generated/
+dist/
+build/
