@@ -27,7 +27,7 @@ const getLinkedStudents = async (req, res) => {
             FROM family_links fl
             JOIN users u ON fl.student_user_id = u.id
             JOIN profiles p ON u.id = p.user_id
-            WHERE fl.parent_user_id = ?`, [parentId]);
+            WHERE fl.parent_user_id = ? AND fl.deleted_at IS NULL`, [parentId]);
         res.status(200).json({ success: true, data: students });
     } catch (error) {
         console.error("Error in getLinkedStudents:", error);
@@ -150,6 +150,7 @@ const getAllFamilyLinks = async (req, res) => {
             FROM family_links fl
             JOIN profiles p_parent ON fl.parent_user_id = p_parent.user_id
             JOIN profiles p_student ON fl.student_user_id = p_student.user_id
+            WHERE fl.deleted_at IS NULL
             ORDER BY parent_name, student_name
         `);
         res.status(200).json({ success: true, data: links });
@@ -177,7 +178,10 @@ const createFamilyLink = async (req, res) => {
 const deleteFamilyLink = async (req, res) => {
     try {
         const { linkId } = req.params;
-        const [result] = await pool.query("DELETE FROM family_links WHERE id = ?", [linkId]);
+        const [result] = await pool.query(
+            "UPDATE family_links SET deleted_at = NOW(), deleted_by = ? WHERE id = ? AND deleted_at IS NULL",
+            [req.user?.id || null, linkId]
+        );
         if (result.affectedRows === 0) {
             return res.status(404).json({ success: false, message: "Link not found." });
         }

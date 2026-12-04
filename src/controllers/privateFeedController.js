@@ -31,7 +31,7 @@ const getPrivatePosts = async (req, res) => {
                 EXISTS(SELECT 1 FROM private_post_likes WHERE post_id = pp.id AND user_id = ?) as isLiked
             FROM private_posts pp
             LEFT JOIN profiles p ON pp.user_id = p.user_id
-            WHERE pp.tenant_id = ?
+            WHERE pp.tenant_id = ? AND pp.deleted_at IS NULL
             ORDER BY pp.is_important DESC, pp.created_at DESC
         `, [userId, tenantId]);
 
@@ -95,7 +95,10 @@ const updatePrivatePost = async (req, res) => {
 const deletePrivatePost = async (req, res) => {
     try {
         const { postId } = req.params;
-        const [result] = await pool.query("DELETE FROM private_posts WHERE id = ?", [postId]);
+        const [result] = await pool.query(
+            "UPDATE private_posts SET deleted_at = NOW(), deleted_by = ? WHERE id = ? AND deleted_at IS NULL",
+            [req.user?.id || null, postId]
+        );
         if (result.affectedRows === 0) {
             return res.status(404).json({ success: false, message: 'Post not found.' });
         }

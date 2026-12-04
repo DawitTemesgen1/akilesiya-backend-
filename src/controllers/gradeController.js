@@ -24,11 +24,11 @@ const logAudit = async (connection, { tenant_id, admin_user_id, affected_user_id
 
 // --- Course Management ---
 const getCourses = async (req, res) => {
-    const { spiritual_class, year } = req.query;
+    const { spiritual_class, year, exam_type = 'academic' } = req.query;
     const tenantId = req.user.tenant_id;
     try {
-        let query = 'SELECT id, course_name, academic_year FROM courses WHERE tenant_id = ? AND spiritual_class = ?';
-        let params = [tenantId, spiritual_class];
+        let query = 'SELECT id, course_name, academic_year, exam_type FROM courses WHERE tenant_id = ? AND spiritual_class = ? AND exam_type = ? AND deleted_at IS NULL';
+        let params = [tenantId, spiritual_class, exam_type];
 
         if (year) {
             // Fetch courses specific to this year OR global courses (null year)
@@ -52,19 +52,19 @@ const getCourses = async (req, res) => {
 };
 
 const addCourse = async (req, res) => {
-    const { spiritual_class, course_name, year } = req.body;
+    const { spiritual_class, course_name, year, exam_type = 'academic' } = req.body;
     const tenantId = req.user.tenant_id;
     try {
-        // We now include academic_year in the INSERT
         const [result] = await pool.query(
-            'INSERT INTO courses (tenant_id, spiritual_class, course_name, academic_year) VALUES (?, ?, ?, ?)',
-            [tenantId, spiritual_class, course_name, year || null] // If year is missing, it's a global course
+            'INSERT INTO courses (tenant_id, spiritual_class, course_name, academic_year, exam_type) VALUES (?, ?, ?, ?, ?)',
+            [tenantId, spiritual_class, course_name, year || null, exam_type]
         );
         res.status(201).json({
             id: result.insertId,
             course_name,
             spiritual_class,
-            academic_year: year || null
+            academic_year: year || null,
+            exam_type
         });
     } catch (error) {
         if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ message: 'Course already exists for this class/year.' });
@@ -77,7 +77,10 @@ const deleteCourse = async (req, res) => {
     const { course_id } = req.params;
     const tenantId = req.user.tenant_id;
     try {
-        await pool.query('DELETE FROM courses WHERE id = ? AND tenant_id = ?', [course_id, tenantId]);
+        await pool.query(
+            'UPDATE courses SET deleted_at = NOW(), deleted_by = ? WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
+            [req.user?.id || null, course_id, tenantId]
+        );
         res.status(200).json({ message: 'Course deleted successfully.' });
     } catch (error) {
         console.error("Error deleting course:", error);

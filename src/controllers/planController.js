@@ -218,7 +218,10 @@ const updatePlan = async (req, res) => {
 const deletePlan = async (req, res) => {
     const { planId } = req.params;
     try {
-        await pool.query('DELETE FROM plans WHERE id = ? AND tenant_id = ?', [planId, req.user.tenant_id]);
+        await pool.query(
+            'UPDATE plans SET deleted_at = NOW(), deleted_by = ? WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL',
+            [req.user?.id || null, planId, req.user.tenant_id]
+        );
         res.status(200).json({ success: true, message: 'Plan deleted.' });
     } catch (error) {
         console.error("Error deleting plan:", error);

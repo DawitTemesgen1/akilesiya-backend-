@@ -26,6 +26,10 @@ const screenTimeRoutes = require('./screenTimeRoutes');
 const systemAdminRoutes = require('./systemAdminRoutes');
 const platformLinksRoutes = require('./platformLinksRoutes');
 const permissionRoutes = require('./permissionRoutes');
+const governanceRoutes = require('./governanceRoutes');
+const approvalRoutes = require('./approvalRoutes');
+const trashRoutes = require('./trashRoutes');
+const notificationRoutes = require('./notificationRoutes');
 
 // --- Health Check ---
 router.get('/health', (req, res) => {
@@ -61,5 +65,9 @@ router.use('/screentime', screenTimeRoutes);
 router.use('/system-admin', systemAdminRoutes);
 router.use('/platform-links', platformLinksRoutes);
 router.use('/admin/permissions', permissionRoutes);
+router.use('/governance', governanceRoutes);
+router.use('/approvals', approvalRoutes);
+router.use('/trash', trashRoutes);
+router.use('/notifications', notificationRoutes);
 
 module.exports = router;
