@@ -9,7 +9,7 @@ const router = express.Router();
 // ==========================================================
 // --- THIS IS THE CRITICAL FIX ---
 // 1. Define the absolute path for our uploads directory.
-const uploadPath = path.join(__dirname, '..', 'public', 'uploads');
+const uploadPath = path.join(__dirname, '..', '..', 'public', 'uploads');
 
 // 2. Check if the directory exists.
 if (!fs.existsSync(uploadPath)) {

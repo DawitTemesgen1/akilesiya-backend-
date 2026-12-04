@@ -1,4 +1,4 @@
-const pool = require('../config/db');
+const pool = require('../src/config/db');
 
 async function checkTables() {
     const tables = ['public_post_comments', 'private_post_comments', 'learning_content_comments', 'book_comments'];

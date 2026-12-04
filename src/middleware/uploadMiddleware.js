@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 
 // Define the absolute path to the root 'public' directory
-const publicDir = path.join(__dirname, '..', 'public');
+const publicDir = path.join(__dirname, '..', '..', 'public');
 // Define the absolute path to the 'uploads' directory inside 'public'
 const uploadPath = path.join(publicDir, 'uploads');
 

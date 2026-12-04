@@ -2,12 +2,13 @@
   "name": "akilesiya-backend",
   "version": "1.0.0",
   "description": "Akilesiya Platform - Multi-Tenant Express REST API Backend",
-  "main": "server.js",
+  "main": "src/server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "lint": "node --check server.js && find controllers middleware routes services config utils scripts -name '*.js' -exec node --check {} +",
-    "db:migrate": "node scripts/apply_migrations.js",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "lint": "find src scripts -name '*.js' -exec node --check {} +",
+    "db:migrate": "node scripts/migrate_member_portal.js",
+    "db:migrate:comments": "node scripts/apply_migrations.js",
     "db:check": "node scripts/check_db.js",
     "db:diagnose": "node scripts/diagnose_db.js",
     "test:email": "node scripts/test_email.js"

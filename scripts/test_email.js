@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { sendEmailOTP } = require('../services/emailService');
+const { sendEmailOTP } = require('../src/services/emailService');
 
 console.log("🧪 Starting Email Test...");
 

@@ -1,4 +1,4 @@
-const pool = require('../config/db');
+const pool = require('../src/config/db');
 
 const migrations = [
     "ALTER TABLE public_post_comments ADD COLUMN IF NOT EXISTS parent_id INT NULL, ADD CONSTRAINT fk_public_comment_parent FOREIGN KEY (parent_id) REFERENCES public_post_comments(id) ON DELETE CASCADE;",

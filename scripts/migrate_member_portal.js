@@ -1,4 +1,4 @@
-const pool = require('../config/db');
+const pool = require('../src/config/db');
 
 const statements = [
   'ALTER TABLE tenants ADD COLUMN id_prefix VARCHAR(16) NULL AFTER name',
